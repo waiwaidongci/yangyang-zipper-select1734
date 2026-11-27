@@ -38,6 +38,10 @@ PYTHONPATH=backend python3 -m src.domain.fixtures > /tmp/zipper-pull-test.csv
 | 导出 | `GET /api/runs/{id}/export/{key}` | 签核通过后按结果表键下载 UTF-8 CSV |
 | 审计 | `GET /api/audit` | 管理员查看导入、运行与复核事件 |
 
+## 量具换算放行
+
+换量具后的标准件允差可行域、批件数极值、更正暂停/合并重算和凭证幂等由 `backend/src/domain/gauge_release.py` 实现，仅依赖 Python 标准库。可直接调用 `evaluate_batch(...)` 或 `GaugeReleaseWorkflow`；HTTP 兼容入口挂在 `/api/gauge-release/*`，并同时提供 `/api/calibration-gate/*`、`/api/release-gate/*`、`/api/batch-releases/*` 别名。业务口径见 [BUSINESS.md](BUSINESS.md#换量具后的换算与批放行口径)。
+
 ## 开发
 
 | 路径 | 工具与职责 |

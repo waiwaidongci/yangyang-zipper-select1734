@@ -9,8 +9,21 @@ from .records import normalize_rows
 from .reports import point_table, resampling_table, retest_table, validation_tables
 from .selection import point_plan
 from .settings import FEATURES, SPEC, parse_settings
+from .gauge_release import (
+    GaugeReleaseWorkflow,
+    calibration_gate,
+    decide_release,
+    evaluate_batch as evaluate_gauge_batch,
+    release_decision,
+)
 
-__all__ = ["SPEC", "demo_rows", "normalize_rows", "analyze"]
+evaluate_batch = evaluate_gauge_batch
+
+__all__ = [
+    "SPEC", "demo_rows", "normalize_rows", "analyze",
+    "GaugeReleaseWorkflow", "calibration_gate", "decide_release",
+    "evaluate_gauge_batch", "release_decision", "evaluate_batch",
+]
 
 
 def analyze(rows: list[dict], settings: dict) -> dict:

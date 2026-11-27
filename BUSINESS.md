@@ -51,3 +51,35 @@ CSV 表头从 `GET /api/spec` 的 `columns` 获取。`id` 唯一，每个 `batch
 | `holdout_predictions` | 独立批、试片号、破坏峰值实测及两个模型的估计 |
 | `retest_queue` | 待检顺序、试片号、筛选估计、提示线及试验安排 |
 | `resample_trace` | 每轮使用的训练批次、试片数及非零系数测点。批次与测点名单用分号连接 |
+
+## 换量具后的换算与批放行口径
+
+换量具不重新签核强度模型，只把新量具读数线性换算到已签核模型的旧读数口径：`旧读数 = slope × 新读数 + intercept`。标准件的标准值（或旧量具配对读数）与允差形成 `标准值−下允差 ≤ slope×读数+intercept ≤ 标准值+上允差` 的闭半平面；所有标准件约束的交集就是可行换算域。同一 `gauge_id` + `calibration_period` 的试片共用该域和同一套换算，不逐片拟合。
+
+批判定只关心严格低于强度线的件数 `K(slope, intercept)` 与该批允许件数 `L`：
+
+| 全可行域中的件数极值 | 判定 | 领用状态 |
+|---|---|---|
+| `max(K) ≤ L` | `release` / 放行 | 可领用，幂等签发放行凭证 |
+| `min(K) > L` | `return` / 退回 | 阻断领用 |
+| `min(K) ≤ L < max(K)` | `retest_standards` / 复测标准件 | 暂不放行 |
+| 标准件不足或允差交集为空 | `retest_standards` / 无可行换算 | 先复测标准件 |
+
+等于强度线不算低于；等于允许件数不算超限。领域引擎用 Fraction 精确构造参数直线排列，枚举可行域顶点、事件线交点及各相邻区域，得到连续可行换算下的最小/最大件数，而不是只抽某一条拟合线。显式给出 `conversions` 时则只枚举这些换算。
+
+晚到的校准更正按 `standard_id` + `revision` 折叠为当前有效标准件，原始更正流水不覆盖、不删除。更正若明确指向某批，或与已放行批的量具、校准期及测量时段相交，该批立即 `suspended`（暂停领用）并进入重算；原放行/签发凭证仍可按凭证号或幂等键查询。重算尝试记录开始时的校准版本：尝试期间又有影响该批的更正，完成动作返回 `stale` 且不写最终结论、不签发新凭证；随后从最新版本重新开始，直到某次尝试期间没有新更正，才按最新结果恢复领用、退回或要求复测。同一 `idempotency_key`（或同一批的默认放行凭证）重试返回原凭证和 `replayed=true`，凭证台账不新增记录。
+
+无第三方依赖的入口为 `src.domain.gauge_release`（另提供 `calibration`、`release_gate`、`certificate_ledger` 等别名模块）：
+
+```python
+from src.domain.gauge_release import GaugeReleaseWorkflow, evaluate_batch
+
+decision = evaluate_batch(standards, pieces, strength_line=108, below_limit=2)
+workflow = GaugeReleaseWorkflow()
+```
+
+兼容 HTTP 命名空间包括 `/api/gauge-release`、`/api/calibration-gate`、`/api/release-gate` 和 `/api/batch-releases`，例如 `POST /api/gauge-release/evaluate`、`POST /api/gauge-release/batches`、`POST /api/gauge-release/corrections`、`POST /api/gauge-release/batches/{id}/recalculate`、`POST /api/gauge-release/certificates`。这些路由使用进程内台账；核心状态可用 `snapshot()` / `restore()` 序列化。命令行检查：
+
+```sh
+PYTHONPATH=backend python3 -m scripts.gauge_release_policy --payload case.json
+```
